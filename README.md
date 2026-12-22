@@ -13,7 +13,7 @@ An AI agent that reads your Gmail inbox, classifies each email, drafts a reply w
 
 **TL;DR**
 - 📬 **No OAuth setup required** — IMAP + a Gmail App Password instead of a Google Cloud project and consent screen, so anyone can replicate it from this README in minutes, not hours.
-- 🔁 **Migrated architectures for a real reason, documented, not hidden** — moved off FastAPI + React + Render after Render's free tier started sleeping monthly and breaking the live demo; now a single-file Streamlit app that simply wakes on the next visit if it has been idle. Design reasoning is in [Design decisions](#-design-decisions).
+- 🔁 **Migrated architectures for a real reason, documented, not hidden** — moved off FastAPI + React + Render after Render's free tier started sleeping monthly and breaking the live demo; now a Streamlit app that simply wakes on the next visit if it has been idle. Design reasoning is in [Design decisions](#-design-decisions).
 - 🧪 **Safe public demo** — the hosted app runs on a fictional sample inbox and never touches a real mailbox or sends mail. Connecting a real inbox requires a password (see [Security notes](#-security-notes)).
 - 🛠️ **Built for my own use** — for my own recruiter and client outreach — not a throwaway demo project.
 - 🧠 **Model is configurable** — set `GROQ_MODEL` (default `openai/gpt-oss-120b`), so the next model retirement is a config change, not a code change.
@@ -229,7 +229,7 @@ Groq has a completely free tier with no credit card required, and their inferenc
 IMAP works with just a Gmail App Password — no Google Cloud project, no OAuth consent screen, no `credentials.json`. Simpler to set up and easier for anyone to replicate from the README.
 
 **Why Streamlit instead of FastAPI + React?**
-The original build used FastAPI + React + Render, but Render's free tier sleeps monthly, which broke the live demo. Migrating to a single-file Streamlit app removed the separate backend/frontend split entirely, deploys for free (an idle app just wakes on the next visit), and still exposes the same triage/approve/analytics/compose functionality.
+The original build used FastAPI + React + Render, but Render's free tier sleeps monthly, which broke the live demo. Migrating to a Streamlit app removed the separate backend/frontend split entirely, deploys for free (an idle app just wakes on the next visit), and still exposes the same triage/approve/analytics/compose functionality.
 
 **What is the cold email composer?**
 A built-in feature where you enter a recipient's name, company, and target role — the model generates a personalized ~80-word cold email instantly. It's the tool I use for my own recruiter and client outreach.
