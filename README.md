@@ -1,37 +1,28 @@
 # 📧 AI Email Automation Agent
 
-<!-- TODO 1 (check first): the live demo is a public Streamlit URL. If its secrets hold your real Gmail
-App Password, anyone who opens it can click Run Now to read summaries of your real unread mail and
-Approve & Send replies from your account. Open the demo in a private window and click Run Now. If it
-shows real emails, switch the public demo to a throwaway Gmail with fake emails (or a sample-inbox demo
-mode), or put it behind a password.
-TODO 2: Groq shut down llama-3.3-70b-versatile on 2026-08-16. The badge, What it does, Tech stack, How it
-works and Interview talking points all name it. Confirm backend/agent.py calls openai/gpt-oss-120b (raise
-max_tokens: gpt-oss spends part of it on reasoning), then update the names. Once migrated, add an
-Interview talking point about handling the retirement. -->
-
 [![Live Demo](https://img.shields.io/badge/demo-live-brightgreen?style=flat-square)](https://ayush-email-agent.streamlit.app)
 [![CI](https://img.shields.io/github/actions/workflow/status/ayush-s-tomar/Email-agent/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/ayush-s-tomar/Email-agent/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?style=flat-square)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/built%20with-Streamlit-FF4B4B?style=flat-square)](https://streamlit.io)
-[![Groq](https://img.shields.io/badge/LLM-Groq%20LLaMA%203.3--70B-orange?style=flat-square)](https://console.groq.com)
+[![Groq](https://img.shields.io/badge/LLM-Groq%20GPT--OSS%20120B-orange?style=flat-square)](https://console.groq.com)
 
-An AI agent that reads your Gmail inbox, classifies each email, drafts a reply with LLaMA 3.3, and lets you review and approve everything from a live dashboard — no Google Cloud project, no OAuth screen, just a Gmail App Password and a free Groq API key.
+An AI agent that reads your Gmail inbox, classifies each email, drafts a reply with GPT-OSS 120B on Groq, and lets you review and approve everything from a live dashboard — no Google Cloud project, no OAuth screen, just a Gmail App Password and a free Groq API key.
 
 **🔗 Live demo:** [ayush-email-agent.streamlit.app](https://ayush-email-agent.streamlit.app)
 
 **TL;DR**
 - 📬 **No OAuth setup required** — IMAP + a Gmail App Password instead of a Google Cloud project and consent screen, so anyone can replicate it from this README in minutes, not hours.
-- 🔁 **Migrated architectures for a real reason, documented, not hidden** — moved off FastAPI + React + Render after Render's free tier started sleeping monthly and breaking the live demo; now a single-file Streamlit app that simply wakes on the next visit if it has been idle (full reasoning in [Interview talking points](#-interview-talking-points)).
-- 🛠️ **This is the actual tool I use** for my own recruiter and client outreach — not a throwaway demo project.
-- 🧠 **Interview-ready by design** — see [Interview talking points](#-interview-talking-points) for the "why X instead of Y" reasoning behind every major decision.
+- 🔁 **Migrated architectures for a real reason, documented, not hidden** — moved off FastAPI + React + Render after Render's free tier started sleeping monthly and breaking the live demo; now a single-file Streamlit app that simply wakes on the next visit if it has been idle. Design reasoning is in [Design decisions](#-design-decisions).
+- 🧪 **Safe public demo** — the hosted app runs on a fictional sample inbox and never touches a real mailbox or sends mail. Connecting a real inbox requires a password (see [Security notes](#-security-notes)).
+- 🛠️ **Built for my own use** — for my own recruiter and client outreach — not a throwaway demo project.
+- 🧠 **Model is configurable** — set `GROQ_MODEL` (default `openai/gpt-oss-120b`), so the next model retirement is a config change, not a code change.
 
 ---
 
 ## 📚 Contents
 
-[Demo](#-demo) · [What It Does](#-what-it-does) · [Tech Stack](#️-tech-stack) · [Quick Start](#-quick-start-local) · [Deploy Your Own](#️-deploy-your-own-streamlit-community-cloud-free) · [How It Works](#-how-it-works) · [Security](#-security-notes) · [CI/CD](#-cicd) · [Interview Talking Points](#-interview-talking-points) · [Known Limitations](#-known-limitations) · [Roadmap](#-roadmap)
+[Demo](#-demo) · [What It Does](#-what-it-does) · [Tech Stack](#️-tech-stack) · [Quick Start](#-quick-start-local) · [Deploy Your Own](#️-deploy-your-own-streamlit-community-cloud-free) · [How It Works](#-how-it-works) · [Security](#-security-notes) · [CI/CD](#-cicd) · [Design Decisions](#-design-decisions) · [Known Limitations](#-known-limitations) · [Roadmap](#-roadmap)
 
 ---
 
@@ -60,7 +51,7 @@ An AI agent that reads your Gmail inbox, classifies each email, drafts a reply w
 ## 🚀 What it does
 
 - Reads unread emails from Gmail via IMAP
-- Analyzes each one with Groq (LLaMA 3.3 70B) — category, priority, sentiment, summary, key info
+- Analyzes each one with Groq (GPT-OSS 120B) — category, priority, sentiment, summary, key info
 - Drafts a professional reply, signed with your name
 - Lets you rewrite the draft's tone (Professional / Friendly / Concise) with one click
 - Approve & send, or reject, directly from the dashboard
@@ -76,7 +67,7 @@ An AI agent that reads your Gmail inbox, classifies each email, drafts a reply w
 
 | Layer | Technology |
 |---|---|
-| AI / LLM | Groq API — `llama-3.3-70b-versatile` (free tier) — **shut down by Groq 2026-08-16, migration unconfirmed, see TODO at top** |
+| AI / LLM | Groq API — `openai/gpt-oss-120b` (free tier), configurable with `GROQ_MODEL` |
 | App | Python, Streamlit |
 | Email | IMAP (read) + SMTP (send) — no Google Cloud needed |
 | Storage | SQLite (WAL mode) |
@@ -88,16 +79,19 @@ An AI agent that reads your Gmail inbox, classifies each email, drafts a reply w
 
 ```
 Email-agent/
-├── streamlit_app.py          # The entire UI — inbox, analytics, compose
+├── streamlit_app.py          # The UI — inbox, analytics, compose
 ├── backend/
-│   ├── agent.py                # Core logic — IMAP fetch, Groq analysis, SQLite, SMTP send
-│   ├── .env.example
-│   └── requirements.txt
+│   ├── agent.py                # Core logic — IMAP fetch, Groq analysis, SQLite, SMTP send, demo mode
+│   ├── access.py               # Who may open the dashboard (demo / password / local)
+│   ├── sample_inbox.py         # Fictional sample emails for demo mode
+│   └── .env.example
+├── tests/                      # pytest suite, including headless runs of the Streamlit app
 ├── .streamlit/
 │   └── secrets.toml.example   # Template for Streamlit Cloud secrets
 ├── .github/workflows/
-│   └── ci.yml                 # Lint + syntax check on every push
-├── requirements.txt            # Root deps for Streamlit Cloud
+│   └── ci.yml                 # Lint, syntax check and tests (Python 3.11 and 3.12)
+├── requirements.txt            # Runtime deps (also used by Streamlit Cloud)
+├── requirements-dev.txt        # Adds pytest and flake8
 └── docs/
     ├── screenshot.png
     └── email_agent_demo.gif
@@ -143,6 +137,14 @@ streamlit run streamlit_app.py
 
 Streamlit opens automatically at `http://localhost:8501`. Click **Run Now**.
 
+No Gmail account handy? Leave the Gmail settings out of `.env` and the app starts in **demo mode** with a sample inbox.
+
+**Run the tests**
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
 ---
 
 ## ☁️ Deploy your own (Streamlit Community Cloud, free)
@@ -153,11 +155,8 @@ Streamlit opens automatically at `http://localhost:8501`. Click **Run Now**.
 4. Under **Advanced settings → Secrets**, paste:
    ```toml
    GROQ_API_KEY = "gsk_..."
-   GMAIL_ADDRESS = "you@gmail.com"
-   GMAIL_APP_PASS = "abcd efgh ijkl mnop"
-   YOUR_NAME = "Your Full Name"
-   YOUR_ROLE = "Freelance AI Developer"
    ```
+   That alone gives a public **demo** with a sample inbox. To connect your own inbox, also add `GMAIL_ADDRESS`, `GMAIL_APP_PASS`, `YOUR_NAME`, `YOUR_ROLE` **and an `APP_PASSWORD`**. Without a password, a deployment with real Gmail credentials refuses to show anything.
 5. Deploy
 
 No server to keep alive. Streamlit Community Cloud puts idle apps to sleep after roughly 12 hours without visitors (the threshold has been shortened over time), and the next visit wakes the app up.
@@ -171,7 +170,7 @@ Gmail inbox (IMAP)
       ↓
   Fetch unread emails
       ↓
-  Groq API (LLaMA 3.3 70B)
+  Groq API (GPT-OSS 120B)
   → category, priority, sentiment, summary, draft reply
       ↓
   Store in SQLite + session state
@@ -201,6 +200,7 @@ Gmail inbox (IMAP)
 
 - `.env` and `.streamlit/secrets.toml` are never committed to Git (see `.gitignore`)
 - The Gmail App Password only grants email access — it cannot log into your full Google account
+- **A public deployment never exposes a real inbox without a password.** With no Gmail credentials (or `DEMO_MODE=1`) the app shows fictional sample mail and cannot send; with credentials it requires `APP_PASSWORD` unless it runs on localhost
 - All data stays local/session-scoped — nothing leaves your environment except the email content sent to Groq for analysis
 
 ---
@@ -208,36 +208,37 @@ Gmail inbox (IMAP)
 ## 🧪 CI/CD
 
 Every push to `main` runs a GitHub Actions workflow (`.github/workflows/ci.yml`) that:
-- Installs dependencies
-- Byte-compiles all Python files to catch syntax errors
+- Installs dependencies on Python 3.11 and 3.12
+- Byte-compiles the Python files to catch syntax errors
 - Runs `flake8` for basic linting
+- Runs the pytest suite, including headless runs of the Streamlit app
 
 See the [Actions tab](https://github.com/ayush-s-tomar/Email-agent/actions) for build status.
 
 ---
 
-## 🧠 Interview talking points
+## 🧠 Design decisions
 
-**"What does this project do?"**
-It's an AI agent that automates email triage. It connects to Gmail via IMAP, sends each unread email to LLaMA 3.3 through Groq's API for analysis, gets back structured JSON with category/priority/summary/draft reply, and surfaces everything in a Streamlit dashboard where I can approve replies with one click.
+**What does it do?**
+It's an AI agent that automates email triage. It connects to Gmail via IMAP, sends each unread email to a Groq-hosted model (GPT-OSS 120B) for analysis, gets back structured JSON with category/priority/summary/draft reply, and surfaces everything in a Streamlit dashboard where I can approve replies with one click.
 
-**"Why Groq instead of OpenAI?"**
-Groq has a completely free tier with no credit card required, and their inference speed is significantly faster — ideal for batch-processing emails. LLaMA 3.3 70B is more than sufficient for structured classification tasks.
+**Why Groq instead of OpenAI?**
+Groq has a completely free tier with no credit card required, and their inference speed is significantly faster — ideal for batch-processing emails. An open model of this size is more than sufficient for structured classification tasks, and the model ID is read from `GROQ_MODEL` so it can be swapped without code changes.
 
-**"Why IMAP instead of the Gmail API?"**
+**Why IMAP instead of the Gmail API?**
 IMAP works with just a Gmail App Password — no Google Cloud project, no OAuth consent screen, no `credentials.json`. Simpler to set up and easier for anyone to replicate from the README.
 
-**"Why Streamlit instead of FastAPI + React?"**
+**Why Streamlit instead of FastAPI + React?**
 The original build used FastAPI + React + Render, but Render's free tier sleeps monthly, which broke the live demo. Migrating to a single-file Streamlit app removed the separate backend/frontend split entirely, deploys for free (an idle app just wakes on the next visit), and still exposes the same triage/approve/analytics/compose functionality.
 
-**"What is the cold email composer?"**
-A built-in feature where you enter a recipient's name, company, and target role — LLaMA 3.3 generates a personalized ~80-word cold email instantly. It's the tool I use for my own recruiter and client outreach.
+**What is the cold email composer?**
+A built-in feature where you enter a recipient's name, company, and target role — the model generates a personalized ~80-word cold email instantly. It's the tool I use for my own recruiter and client outreach.
 
 ---
 
 ## ⚠️ Known Limitations
 
-- **The AI step may currently be broken.** The Groq model this app calls (`llama-3.3-70b-versatile`) was shut down on 2026-08-16; the migration is unconfirmed as of this writing — see the TODO at the top of this file.
+- **The hosted demo uses sample data.** It shows a fictional inbox so nobody can reach a real mailbox. The AI analysis is live when a Groq key is set, with a limit of 20 AI calls per visitor session. Demo state is shared between visitors; **Reset demo** clears it.
 - **History doesn't persist on the hosted demo.** Streamlit Community Cloud's filesystem is ephemeral, so a SQLite file written at runtime is wiped when the app reboots or redeploys. SQLite persistence works as described when you run locally; for durable history on a hosted deployment, move storage to an external database.
 - **No background polling** — new emails are only fetched when you open the app and click **Run Now**; there's no scheduler checking Gmail continuously in the background the way a server-side worker would.
 - **No rate limiting on Groq calls** — a high-volume inbox could burn through Groq's free-tier request quota faster than expected, since there's currently no throttling layer between the app and the API.
@@ -247,10 +248,11 @@ A built-in feature where you enter a recipient's name, company, and target role 
 
 ## 📌 Roadmap
 
-- [ ] Migrate the LLM to `openai/gpt-oss-120b` and read the model ID from an environment variable, so the next Groq retirement is a config change
+- [x] Migrate the LLM to `openai/gpt-oss-120b` and read the model ID from an environment variable, so the next Groq retirement is a config change
+- [x] Safe public demo mode (sample inbox, nothing sent) and a password for deployments with a real inbox
 - [ ] Move storage from local SQLite to an external Postgres (e.g. Supabase) so history survives reboots on the hosted demo
 - [x] Deploy to Streamlit Community Cloud
-- [x] Cold email composer with LLaMA 3.3
+- [x] Cold email composer
 - [x] Persistent storage with SQLite
 - [x] Email threading (reply-to-reply)
 - [x] Tone rewriting (Professional / Friendly / Concise)
