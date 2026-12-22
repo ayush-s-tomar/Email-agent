@@ -7,3 +7,10 @@ backend/*.db
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local data and logs: never commit real mail
+*.log
+*.csv
+backend/*.db-wal
+backend/*.db-shm
+.pytest_cache/

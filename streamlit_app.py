@@ -16,18 +16,67 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "backend"))
 # Bridge Streamlit Cloud secrets -> environment variables, since agent.py
 # reads config via os.environ / python-dotenv. Locally, a backend/.env file
 # still works fine because load_dotenv() runs inside agent.py.
-if hasattr(st, "secrets"):
-    for _key in (
-        "GROQ_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASS",
-        "YOUR_NAME", "YOUR_ROLE", "DB_FILE", "GMAIL_ACCOUNTS",
-        "SLACK_WEBHOOK", "SLACK_ALERT_PRIORITIES", "SLACK_ALERT_CATEGORIES",
-    ):
-        if _key in st.secrets:
-            os.environ[_key] = str(st.secrets[_key])
+try:
+    if hasattr(st, "secrets"):
+        for _key in (
+            "GROQ_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASS",
+            "YOUR_NAME", "YOUR_ROLE", "DB_FILE", "GMAIL_ACCOUNTS",
+            "SLACK_WEBHOOK", "SLACK_ALERT_PRIORITIES", "SLACK_ALERT_CATEGORIES",
+            "DEMO_MODE", "APP_PASSWORD", "GROQ_MODEL", "DASHBOARD_URL",
+        ):
+            if _key in st.secrets:
+                os.environ[_key] = str(st.secrets[_key])
+except Exception:
+    pass  # no secrets.toml: fall back to backend/.env or the environment
 
 import agent  # noqa: E402
+import access  # noqa: E402
 
 st.set_page_config(page_title="Email Agent", page_icon="📧", layout="wide")
+
+
+# ── Access control ───────────────────────────────────────────────────────────
+# Demo mode only shows fictional sample mail. A real inbox is never shown
+# to the public: it needs APP_PASSWORD unless the app runs on this computer.
+def _is_local() -> bool:
+    try:
+        host = st.context.headers.get("Host", "")
+    except Exception:
+        return False
+    return host.split(":")[0] in ("localhost", "127.0.0.1")
+
+
+_state = access.access_state(agent.DEMO_MODE, os.environ.get("APP_PASSWORD", ""), _is_local())
+if _state == "blocked":
+    st.error(
+        "This deployment is connected to a real inbox but has no APP_PASSWORD. "
+        "Set APP_PASSWORD in the app secrets, or remove the Gmail credentials to use demo mode."
+    )
+    st.stop()
+if _state == "password" and not st.session_state.get("authed"):
+    entered = st.text_input("Password", type="password")
+    if entered:
+        if access.password_ok(entered, os.environ.get("APP_PASSWORD", "")):
+            st.session_state.authed = True
+            st.rerun()
+        else:
+            st.error("Wrong password.")
+    st.stop()
+
+# ── AI usage limit for the public demo (protects the shared Groq key) ────────
+DEMO_AI_LIMIT = 20
+
+
+def use_ai(n: int = 1) -> bool:
+    if not agent.DEMO_MODE:
+        return True
+    used = st.session_state.get("ai_used", 0)
+    if used + n > DEMO_AI_LIMIT:
+        st.warning(f"The demo allows {DEMO_AI_LIMIT} AI calls per session. Run the app locally with your own key for more.")
+        return False
+    st.session_state.ai_used = used + n
+    return True
+
 
 CATEGORY_ICONS = {"lead": "↗", "client": "◈", "support": "⚙", "newsletter": "≡", "spam": "✕", "other": "◉"}
 PRIORITY_COLOR = {"high": "🔴", "medium": "🟡", "low": "🟢"}
@@ -43,13 +92,31 @@ if "initialized" not in st.session_state:
 # ── Sidebar: Run + Compose ───────────────────────────────────────────────────
 with st.sidebar:
     st.title("📧 Email Agent")
-    st.caption("FastAPI logic, now inside Streamlit")
+    if agent.DEMO_MODE:
+        st.caption("Demo mode: fictional sample inbox")
+    else:
+        st.caption("Connected to your Gmail inbox")
 
-    if st.button("⟳ Run Now", type="primary", use_container_width=True):
-        with st.spinner("Fetching + analyzing unread emails..."):
-            agent.run_agent_cycle()
-        st.success("Cycle complete.")
+    run_label = "⟳ Load sample inbox" if agent.DEMO_MODE else "⟳ Run Now"
+    if st.button(run_label, type="primary", use_container_width=True):
+        if agent.DEMO_MODE:
+            if not agent.PROCESSED:
+                if use_ai(6):
+                    with st.spinner("Analyzing the sample emails..."):
+                        agent.run_demo_cycle(use_ai=True)
+                else:
+                    agent.run_demo_cycle(use_ai=False)
+            st.success("Sample inbox loaded.")
+        else:
+            with st.spinner("Fetching + analyzing unread emails..."):
+                agent.run_agent_cycle()
+            st.success("Cycle complete.")
         st.rerun()
+    if agent.DEMO_MODE and st.button("↺ Reset demo", use_container_width=True):
+        agent.reset_demo()
+        st.rerun()
+    if agent.DEMO_MODE:
+        st.caption(f"AI calls used: {st.session_state.get('ai_used', 0)}/{DEMO_AI_LIMIT}")
 
     st.divider()
     st.subheader("Cycle health")
@@ -72,7 +139,9 @@ with st.sidebar:
         if st.button("Generate email", use_container_width=True):
             if not (c_name and c_company and c_role):
                 st.warning("Fill in name, company, and role.")
-            else:
+            elif agent.groq_client is None:
+                st.warning("No Groq API key is configured, so the composer is unavailable.")
+            elif use_ai():
                 with st.spinner("Generating..."):
                     prompt = f"""Write a short, personalized cold email from {agent.YOUR_NAME} ({agent.YOUR_ROLE}) to {c_name} at {c_company} for a {c_role} position.
 
@@ -89,7 +158,8 @@ Rules:
                     import json as _json
                     try:
                         result = agent.groq_client.chat.completions.create(
-                            model=agent.GROQ_MODEL, messages=[{"role": "user", "content": prompt}]
+                            model=agent.GROQ_MODEL, max_tokens=agent.GROQ_MAX_TOKENS,
+                            messages=[{"role": "user", "content": prompt}]
                         )
                         raw = result.choices[0].message.content.strip()
                         raw = raw.replace("```json", "").replace("```", "").strip()
@@ -101,6 +171,9 @@ Rules:
             r = st.session_state.compose_result
             st.text_input("Subject", value=r.get("subject", ""), key="compose_subject", disabled=True)
             st.text_area("Body", value=r.get("body", ""), key="compose_body", height=150, disabled=True)
+
+if agent.DEMO_MODE:
+    st.info("Demo mode: these are fictional sample emails. Nothing is read from Gmail and nothing is ever sent.")
 
 # ── Stats row ─────────────────────────────────────────────────────────────────
 stats = agent.get_db_stats()
@@ -131,7 +204,7 @@ with tab_inbox:
         items = [i for i in items if i["status"] == filter_choice or i["analysis"].get("category") == filter_choice]
 
     if not items:
-        st.info("No emails here. Click **Run Now** in the sidebar to fetch unread mail.")
+        st.info("No emails here. Click **Load sample inbox** (demo) or **Run Now** (your inbox) in the sidebar.")
     else:
         for item in items:
             email = item["email"]
@@ -166,10 +239,13 @@ with tab_inbox:
                         tone_cols = st.columns(3)
                         for i, tone in enumerate(TONES):
                             if tone_cols[i].button(f"↻ {tone.capitalize()}", key=f"tone_{tone}_{eid}"):
-                                with st.spinner(f"Rewriting as {tone}..."):
-                                    new_draft = agent.regenerate_draft(eid, tone)
-                                if new_draft:
-                                    st.rerun()
+                                if use_ai():
+                                    with st.spinner(f"Rewriting as {tone}..."):
+                                        new_draft = agent.regenerate_draft(eid, tone)
+                                    if new_draft:
+                                        st.rerun()
+                                    else:
+                                        st.warning("Could not rewrite the draft right now.")
 
                         col_approve, col_reject = st.columns([3, 1])
                         if col_approve.button("✓ Approve & Send", key=f"approve_{eid}", type="primary", use_container_width=True):
@@ -179,7 +255,7 @@ with tab_inbox:
                             with st.spinner("Sending..."):
                                 ok = agent.send_approved_reply(eid)
                             if ok:
-                                st.success("Sent!")
+                                st.success("Sent! (simulated in demo mode)" if agent.DEMO_MODE else "Sent!")
                                 st.rerun()
                             else:
                                 st.error("Send failed — check logs / cycle health.")

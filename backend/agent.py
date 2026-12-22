@@ -11,6 +11,8 @@ Now with configurable alerts   — tune priority threshold and alert categories 
 Now with multi-account support — poll and triage multiple Gmail inboxes from one dashboard.
 Now with structured logging    — rotating log files + per-cycle error tracking.
 
+Demo mode (no Gmail credentials, or DEMO_MODE=1) uses a sample inbox and never sends mail.
+
 Author: Ayush Singh Tomar
 """
 
@@ -89,7 +91,23 @@ def load_accounts() -> list:
     logger.info(f"Single-account mode: {addr}")
     return [{"email": addr, "app_pass": pw, "name": YOUR_NAME}]
 
-ACCOUNTS: list = load_accounts()
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _has_credentials() -> bool:
+    if os.environ.get("GMAIL_ACCOUNTS", "").strip():
+        return True
+    return bool(os.environ.get("GMAIL_ADDRESS") and os.environ.get("GMAIL_APP_PASS"))
+
+
+# Demo mode: a built-in sample inbox, no Gmail connection, nothing is ever sent.
+# It is on when DEMO_MODE is set, or when no Gmail credentials are configured,
+# so a public deployment can never reach a real inbox by accident.
+DEMO_MODE: bool = _env_flag("DEMO_MODE") or not _has_credentials()
+ACCOUNTS: list = [] if DEMO_MODE else load_accounts()
+if DEMO_MODE:
+    logger.info("Demo mode: using the built-in sample inbox. No mail is read or sent.")
 
 # ── Slack config ───────────────────────────────────────────────────────────────
 SLACK_WEBHOOK = os.environ.get("SLACK_WEBHOOK", "")
@@ -104,8 +122,13 @@ logger.info(
 )
 
 # ── Groq client ───────────────────────────────────────────────────────────────
-groq_client = Groq(api_key=os.environ["GROQ_API_KEY"])
-GROQ_MODEL  = "llama-3.3-70b-versatile"
+_groq_key = os.environ.get("GROQ_API_KEY", "")
+groq_client = Groq(api_key=_groq_key) if _groq_key else None
+# Read the model from the environment so the next Groq model retirement is a config change.
+# gpt-oss models spend part of the token budget on reasoning, so keep max_tokens generous.
+GROQ_MODEL  = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_MAX_TOKENS = int(os.environ.get("GROQ_MAX_TOKENS", "2000"))
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "")
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 IMAP_HOST  = "imap.gmail.com"
@@ -319,6 +342,16 @@ def load_all_from_db() -> list:
 
 
 def get_db_stats() -> dict:
+    if DEMO_MODE:
+        items = list(PROCESSED.values())
+        count = lambda f: sum(1 for i in items if f(i))  # noqa: E731
+        return {"total": len(items),
+                "pending": count(lambda i: i["status"] == "pending"),
+                "sent": count(lambda i: i["status"] == "sent"),
+                "rejected": count(lambda i: i["status"] == "rejected"),
+                "leads": count(lambda i: i["analysis"].get("category") == "lead"),
+                "high_priority": count(lambda i: i["analysis"].get("priority") == "high"),
+                "threads": len({i["email"].get("thread_key") for i in items})}
     try:
         with get_db() as conn:
             total    = conn.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
@@ -373,9 +406,11 @@ def send_slack_alert(email: dict, analysis: dict) -> None:
             ]},
             {"type": "section", "text": {"type": "mrkdwn", "text": f"*Summary:*\n{summary}"}},
             {"type": "context", "elements": [{"type": "mrkdwn", "text": f"Account: {acct} · Alerted because: {' · '.join(reasons)}"}]},
-            {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open Dashboard"},
-              "url": "https://email-agent-xi-drab.vercel.app", "style": "primary"}]},
         ]}
+        if DASHBOARD_URL:
+            payload["blocks"].append({"type": "actions", "elements": [
+                {"type": "button", "text": {"type": "plain_text", "text": "Open Dashboard"},
+                 "url": DASHBOARD_URL, "style": "primary"}]})
 
         req = urllib.request.Request(SLACK_WEBHOOK, data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -491,12 +526,15 @@ def send_email(account: dict, to: str, subject: str, body: str,
 # ── Groq analysis ─────────────────────────────────────────────────────────────
 
 def analyze_email(email: dict, retries: int = 3) -> dict:
+    if groq_client is None:
+        return _fallback_analysis(email["id"])
     prompt = _build_prompt(email)
 
     for attempt in range(1, retries + 1):
         try:
             response = groq_client.chat.completions.create(
-                model=GROQ_MODEL, messages=[{"role": "user", "content": prompt}]
+                model=GROQ_MODEL, max_tokens=GROQ_MAX_TOKENS,
+                messages=[{"role": "user", "content": prompt}],
             )
             raw = response.choices[0].message.content.strip()
             raw = raw.replace("```json", "").replace("```", "").strip()
@@ -525,6 +563,8 @@ def regenerate_draft(email_id: str, tone: str) -> str:
         logger.warning(f"regenerate_draft: '{email_id}' not found.")
         return ""
 
+    if groq_client is None:
+        return ""
     tone = tone.lower().strip()
     tone_instruction = TONE_INSTRUCTIONS.get(tone, TONE_INSTRUCTIONS["professional"])
     email = item["email"]
@@ -547,7 +587,8 @@ Rules:
 
     try:
         response = groq_client.chat.completions.create(
-            model=GROQ_MODEL, messages=[{"role": "user", "content": prompt}]
+            model=GROQ_MODEL, max_tokens=GROQ_MAX_TOKENS,
+            messages=[{"role": "user", "content": prompt}],
         )
         new_draft = response.choices[0].message.content.strip()
         PROCESSED[email_id]["analysis"]["draft_reply"] = new_draft
@@ -634,6 +675,38 @@ def run_agent_cycle() -> list:
     return list(PROCESSED.values())
 
 
+def run_demo_cycle(use_ai: bool = True) -> list:
+    """Load the built-in sample inbox. Analysis uses Groq when a key is set,
+    and falls back to the stored sample analysis otherwise. Nothing is stored or sent."""
+    from sample_inbox import SAMPLE_EMAILS
+
+    CYCLE_STATS["last_run"] = _now_iso()
+    CYCLE_STATS["errors_last_cycle"] = []
+    CYCLE_STATS["total_cycles"] += 1
+    new_count = 0
+    for sample in SAMPLE_EMAILS:
+        email = {k: v for k, v in sample.items() if k != "analysis"}
+        if email["id"] in PROCESSED:
+            continue
+        analysis = None
+        if use_ai and groq_client is not None:
+            result = analyze_email(email, retries=1)
+            if result.get("confidence", 0) > 0:
+                analysis = result
+        if analysis is None:
+            analysis = dict(sample["analysis"], email_id=email["id"])
+        PROCESSED[email["id"]] = {"email": email, "analysis": analysis, "status": "pending"}
+        new_count += 1
+    CYCLE_STATS["last_new_count"] = new_count
+    if not CYCLE_STATS["errors_last_cycle"]:
+        CYCLE_STATS["last_success"] = _now_iso()
+    return list(PROCESSED.values())
+
+
+def reset_demo() -> None:
+    PROCESSED.clear()
+
+
 def send_approved_reply(email_id: str) -> bool:
     item = PROCESSED.get(email_id)
     if not item:
@@ -644,6 +717,11 @@ def send_approved_reply(email_id: str) -> bool:
     if not draft:
         logger.warning(f"send_approved_reply: no draft for '{email_id}'.")
         return False
+
+    if DEMO_MODE:
+        # Simulated: no SMTP connection is ever opened in demo mode.
+        PROCESSED[email_id]["status"] = "sent"
+        return True
 
     email = item["email"]
     acct_email = email.get("account_email", "")
