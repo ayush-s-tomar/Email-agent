@@ -1,6 +1,6 @@
 # 📧 AI Email Automation Agent
 
-[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen?style=flat-square)](https://ayush-email-agent.streamlit.app)
+[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen?style=flat-square)](https://ai-inbox-agent.streamlit.app)
 [![CI](https://img.shields.io/github/actions/workflow/status/ayush-s-tomar/Email-agent/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/ayush-s-tomar/Email-agent/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?style=flat-square)](https://www.python.org/)
@@ -9,7 +9,7 @@
 
 An AI agent that reads your Gmail inbox, classifies each email, drafts a reply with GPT-OSS 120B on Groq, and lets you review and approve everything from a live dashboard — no Google Cloud project, no OAuth screen, just a Gmail App Password and a free Groq API key.
 
-**🔗 Live demo:** [ayush-email-agent.streamlit.app](https://ayush-email-agent.streamlit.app)
+**🔗 Live demo:** [ai-inbox-agent.streamlit.app](https://ai-inbox-agent.streamlit.app)
 
 **TL;DR**
 - 📬 **No OAuth setup required** — IMAP + a Gmail App Password instead of a Google Cloud project and consent screen, so anyone can replicate it from this README in minutes, not hours.
@@ -42,7 +42,7 @@ An AI agent that reads your Gmail inbox, classifies each email, drafts a reply w
 
 *Click the image above to watch the full captioned video ▶*
 
-*(If the GIF doesn't render inline, [download it directly](docs/email_agent_demo.gif) or try the [live app](https://ayush-email-agent.streamlit.app) yourself.)*
+*(If the GIF doesn't render inline, [download it directly](docs/email_agent_demo.gif) or try the [live app](https://ai-inbox-agent.streamlit.app) yourself.)*
 
 </details>
 

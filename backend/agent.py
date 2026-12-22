@@ -583,7 +583,8 @@ Body:
 Rules:
 - Reply ONLY with the email body text. No subject line. No JSON. No explanation.
 - Sign off as {YOUR_NAME}.
-- Match the tone instruction strictly."""
+- Match the tone instruction strictly.
+- Use only facts stated in the email. Never invent times, dates, prices or other details; ask for any that are missing."""
 
     try:
         response = groq_client.chat.completions.create(
@@ -620,7 +621,7 @@ Respond with exactly this JSON structure:
   "key_info": "<important names, dates, numbers, or action items>",
   "sentiment": "<positive | neutral | negative>",
   "action_required": <true | false>,
-  "draft_reply": "<a professional reply signed off as {YOUR_NAME}. Leave empty string if spam or newsletter.>",
+  "draft_reply": "<a professional reply signed off as {YOUR_NAME}. Use only facts stated in the email; never invent times, dates, prices or other details. If a detail is missing, ask for it. Leave empty string if spam or newsletter.>",
   "confidence": <0.0 to 1.0>
 }}"""
 
